@@ -20,9 +20,8 @@ namespace fms::option {
 
 	// Interface for option pricing models. 
 	template<class F = double, class S = double>
-	struct base {
+	struct model {
 		using T = std::common_type_t<F, S>;
-		virtual ~base() {}
 
 		// Cumulative share distribution function
 		// P_s(X < x) = E[1(X < x) exp(s X - kappa(s))]
@@ -45,9 +44,9 @@ namespace fms::option {
 
 		// F < k iff X < (log(k/f) + kappa(s))/s
 		template<class F = double, class S = double, class K = double>
-		auto moneyness(F f, S s, K k, const base<F, S>& m)
+		auto moneyness(F f, S s, K k, const model<F, S>& m)
 		{
-			using T = base<F, S>::T;
+			using T = model<F, S>::T;
 			if (f <= 0 or s <= 0 or k <= 0) {
 				return NaN<T>;
 			}
@@ -56,19 +55,23 @@ namespace fms::option {
 		}
 
 		template<class F = double, class S = double, class K = double>
-		auto put(F f, S s, K k, const base<F, S>& m)
+		auto put(F f, S s, K k, const model<F, S>& m)
 		{
 			auto x = moneyness(f, s, k, m);
 
 			return k * m.cdf(x, 0) - f * m.cdf(x, s);
 		}
 		
+		// TODO: implement using put-call parity: call = put + f - k
 		// (F - k)^+ - (k - F)^+ = F - k
-		template<class F = double, class S = double, class K = double>
-		auto call(F f, S s, K k, const base<F, S>& m)
+		template<class F, class S, class K>
+		auto call(F f, S s, K k, const model<F, S>& m)
 		{
-			return put(f, s, k, m) + f - k;
+			// call = put + f - k  (put-call parity on forward)
+			auto p = put(f, s, k, m);
+			return p + f - k;
 		}
+
 
 		// In the Black-Scholes/Merton model
 		// F = s0 exp(r t) exp(sigma B_t - sigma^2 t/2)
@@ -87,25 +90,31 @@ namespace fms::option {
 
 			template<class F = double, class S = double>
 			inline auto moneyness(double r, double s0, double sigma, double k, double t,
-				const base<F,S>& m)
+				const model<F,S>& m)
 			{
-				auto [f, s] = bsm_to_black(s0, r, sigma, t);
+				auto [f, s] = bsm_to_black(r, s0, sigma, t);
 				
 				return black::moneyness(f, s, k, m);
 			}
 
+			// TODO: implement bsm::put and bsm::call.
+			// Hint: use bsm_to_black to get f and s and then call black::put and black::call.
 			template<class F = double, class S = double, class K = double>
-			inline auto put(double s0, double r, double sigma, double k, double t, const base<F, S>& m) {
-				auto [f, s] = bsm_to_black(s0, r, sigma, t);
-				// Note: Standard BSM prices are discounted: exp(-r*t) * black_price
-				return std::exp(-r * t) * black::put(f, s, k, m);
+			inline auto put(double r, double s0, double sigma, double k, double t,
+				const model<F, S>& m)
+			{
+				auto [f, s] = bsm_to_black<F, S>(r, s0, sigma, t);
+				return black::put(f, s, k, m);
 			}
 
 			template<class F = double, class S = double, class K = double>
-			inline auto call(double s0, double r, double sigma, double k, double t, const base<F, S>& m) {
-				auto [f, s] = bsm_to_black(s0, r, sigma, t);
-				return std::exp(-r * t) * black::call(f, s, k, m);
+			inline auto call(double r, double s0, double sigma, double k, double t,
+				const model<F, S>& m)
+			{
+				auto [f, s] = bsm_to_black<F, S>(r, s0, sigma, t);
+				return black::call(f, s, k, m);
 			}
+
 		}
 	}
 
